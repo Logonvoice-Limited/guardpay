@@ -9,30 +9,40 @@ if (current_user()) {
     redirect('dashboard.php');
 }
 
-$error = '';
-$email = '';
+$error  = '';
+$email  = '';
+$dbDown = false;
+$noUsers = false;
 
-if (is_post()) {
-    csrf_check();
-    $email = strtolower(trim((string)($_POST['email'] ?? '')));
-    $pass  = (string)($_POST['password'] ?? '');
+try {
+    if (is_post()) {
+        csrf_check();
+        $email = strtolower(trim((string)($_POST['email'] ?? '')));
+        $pass  = (string)($_POST['password'] ?? '');
 
-    $st = db()->prepare('SELECT id, password_hash, active FROM users WHERE email = ? LIMIT 1');
-    $st->execute([$email]);
-    $u = $st->fetch();
+        $st = db()->prepare('SELECT id, password_hash, active FROM users WHERE email = ? LIMIT 1');
+        $st->execute([$email]);
+        $u = $st->fetch();
 
-    if ($u && (int)$u['active'] && password_verify($pass, $u['password_hash'])) {
-        login_user((int)$u['id']);
-        redirect('dashboard.php');
+        if ($u && (int)$u['active'] && password_verify($pass, $u['password_hash'])) {
+            login_user((int)$u['id']);
+            redirect('dashboard.php');
+        }
+
+        usleep(400000); // small pause on a failed attempt: slows down password guessing
+        $error = 'Invalid email or password.';
     }
 
-    usleep(400000); // small pause on a failed attempt: slows down password guessing
-    $error = 'Invalid email or password.';
+    // A brand-new install has no users yet, so offer the one-time company setup.
+    $noUsers = (int)db()->query('SELECT COUNT(*) FROM users')->fetchColumn() === 0;
+} catch (Throwable $ex) {
+    // Never show a blank 500 page: log the real reason, tell the visitor something useful.
+    error_log('GuardPay login: ' . $ex->getMessage());
+    $dbDown = true;
+    $error  = '';
 }
 
-// A brand-new install has no users yet, so offer the one-time company setup.
-$noUsers     = (int)db()->query('SELECT COUNT(*) FROM users')->fetchColumn() === 0;
-$canRegister = $noUsers || (bool)config('app.allow_registration', false);
+$canRegister = !$dbDown && ($noUsers || (bool)config('app.allow_registration', false));
 $app         = config('app.name', 'GuardPay');
 ?>
 <!doctype html>
@@ -149,7 +159,9 @@ $app         = config('app.name', 'GuardPay');
     <h2>Log in</h2>
     <p class="sub">Use the email your administrator gave you.</p>
 
-    <?php if ($error): ?>
+    <?php if ($dbDown): ?>
+      <div class="error" role="alert">The system can't reach its database right now. Please tell your administrator.</div>
+    <?php elseif ($error): ?>
       <div class="error" role="alert"><?= e($error) ?></div>
     <?php endif; ?>
 
@@ -168,7 +180,9 @@ $app         = config('app.name', 'GuardPay');
     </form>
 
     <p class="help">
-      <?php if ($noUsers): ?>
+      <?php if ($dbDown): ?>
+        <?php /* nothing to suggest while the database is down */ ?>
+      <?php elseif ($noUsers): ?>
         First time here? <a href="register.php">Set up your company</a>
       <?php elseif ($canRegister): ?>
         New company? <a href="register.php">Create an account</a>
