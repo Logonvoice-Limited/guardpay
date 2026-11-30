@@ -121,32 +121,47 @@ $siteBoxes = function (array $checked) use ($sites): string {
     return $html ?: '<span class="muted">No active sites yet.</span>';
 };
 
-page_header('Supervisors', $user);
-echo '<p class="muted">Supervisors can mark attendance only for the sites assigned to them. They cannot see payroll or change rates.</p>';
+page_header('Supervisors', $user, ['subtitle' => 'Supervisors mark attendance only for the sites assigned to them. They can\'t see payroll, rates or settings.']);
 
+// ---- Create ----
 echo '<form method="post" class="card">' . csrf_field() . '<input type="hidden" name="action" value="create">';
-echo '<strong>Add supervisor</strong><div class="grid-2">';
+echo '<div class="card-head"><h2 style="margin:0">Add supervisor</h2></div>';
+if (!$sites) {
+    echo '<div class="flash info" style="margin:0 0 .6rem">Add at least one <a href="sites.php">site</a> first, then come back to assign it.</div>';
+}
+echo '<div class="grid-2">';
 echo '<div><label>Name</label><input name="name" required></div>';
 echo '<div><label>Email (used to log in)</label><input type="email" name="email" required></div>';
 echo '<div><label>Password (8+ characters)</label><input type="password" name="password" required></div>';
-echo '<div><label>Sites</label>' . $siteBoxes([]) . '</div></div>';
-echo '<p><button class="btn" type="submit">Create</button></p></form>';
+echo '<div><label>Sites they can mark</label>' . $siteBoxes([]) . '</div></div>';
+echo '<p style="margin:.9rem 0 0"><button class="btn" type="submit">Create supervisor</button></p></form>';
+
+// ---- Existing supervisors ----
+if (!$supers) {
+    echo '<div class="card"><p class="empty" style="margin:0">No supervisors yet. Add one above, then share their email and password with them.</p></div>';
+}
 
 foreach ($supers as $s) {
     $uid = (int)$s['id'];
+    $n = count($assigned[$uid] ?? []);
     echo '<div class="card' . ($s['active'] ? '' : ' inactive') . '">';
-    echo '<strong>' . e($s['name']) . '</strong> <span class="muted">' . e($s['email']) . ($s['active'] ? '' : ' (inactive)') . '</span>';
+    echo '<div class="card-head"><h2 style="margin:0"><span class="person"><span class="avatar" aria-hidden="true">' . e(initials((string)$s['name'])) . '</span>'
+       . '<span class="who"><strong>' . e($s['name']) . '</strong><small>' . e($s['email']) . '</small></span></span></h2>';
+    echo '<span class="pill ' . ($s['active'] ? 'present' : 'off') . '">' . ($s['active'] ? 'Active' : 'Inactive') . '</span></div>';
 
     echo '<form method="post">' . csrf_field() . '<input type="hidden" name="action" value="sites"><input type="hidden" name="user_id" value="' . $uid . '">';
+    echo '<label style="margin-top:0">Assigned sites' . ($n ? ' <span class="muted">(' . $n . ')</span>' : '') . '</label>';
     echo $siteBoxes($assigned[$uid] ?? []);
-    echo '<p><button class="btn secondary" type="submit">Save sites</button></p></form>';
+    echo '<p style="margin:.6rem 0 0"><button class="btn small secondary" type="submit">Save sites</button></p></form>';
 
-    echo '<form method="post" class="row-form">' . csrf_field() . '<input type="hidden" name="action" value="password"><input type="hidden" name="user_id" value="' . $uid . '">';
-    echo '<input type="password" name="password" placeholder="New password (8+ characters)" required>';
-    echo '<button class="btn secondary" type="submit">Change password</button></form>';
+    echo '<div class="row-form" style="margin-top:.8rem"><form method="post" class="row-form" style="flex:1 1 300px">' . csrf_field()
+       . '<input type="hidden" name="action" value="password"><input type="hidden" name="user_id" value="' . $uid . '">'
+       . '<input type="password" name="password" placeholder="New password (8+ characters)" required>'
+       . '<button class="btn small secondary" type="submit">Change password</button></form>';
 
-    echo '<form method="post" class="inline">' . csrf_field() . '<input type="hidden" name="action" value="toggle"><input type="hidden" name="user_id" value="' . $uid . '">';
-    echo '<button class="btn link" type="submit">' . ($s['active'] ? 'Deactivate' : 'Activate') . '</button></form>';
+    echo '<form method="post" class="inline">' . csrf_field()
+       . '<input type="hidden" name="action" value="toggle"><input type="hidden" name="user_id" value="' . $uid . '">'
+       . '<button class="btn link" type="submit">' . ($s['active'] ? 'Deactivate' : 'Activate') . '</button></form></div>';
     echo '</div>';
 }
 page_footer();
