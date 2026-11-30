@@ -136,7 +136,7 @@ if (!$guards) {
             $companyDefault
         );
         echo '<tr' . ($g['active'] ? '' : ' class="inactive"') . '>';
-        echo '<td>' . e($g['name']) . ($g['phone'] ? '<br><span class="muted">' . e($g['phone']) . '</span>' : '') . '</td>';
+        echo '<td><a href="guard_calendar.php?id=' . (int)$g['id'] . '">' . e($g['name']) . '</a>' . ($g['phone'] ? '<br><span class="muted">' . e($g['phone']) . '</span>' : '') . '</td>';
         echo '<td>' . e($g['site_name']) . '</td>';
         echo '<td>' . e($g['role_name'] ?? '-') . '</td>';
         echo '<td class="num">' . e(money($r['rate'])) . '<br><span class="muted">from ' . e($r['source']) . '</span></td>';
