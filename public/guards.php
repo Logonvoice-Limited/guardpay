@@ -88,19 +88,23 @@ if (isset($_GET['id'])) {
     }
 }
 
-page_header('Guards', $user);
+page_header('Guards', $user, ['subtitle' => 'Everyone on your books. Tap a name for their month calendar; tap Edit to change details or rate.']);
 
-if (!$sites) {
-    echo '<div class="flash info">Add at least one <a href="sites.php">site</a> before adding guards.</div>';
-}
-
+// ---- Add / edit form ----
 echo '<form method="post" class="card">' . csrf_field();
 echo '<input type="hidden" name="action" value="save">';
 echo '<input type="hidden" name="id" value="' . ($edit ? (int)$edit['id'] : 0) . '">';
-echo '<strong>' . ($edit ? 'Edit guard' : 'Add guard') . '</strong>';
+echo '<div class="card-head"><h2 style="margin:0">' . ($edit ? 'Edit guard' : 'Add guard') . '</h2>';
+echo $edit ? '<a class="btn link" href="guards.php">Cancel</a>' : '';
+echo '</div>';
+
+if (!$sites) {
+    echo '<div class="flash info" style="margin:0 0 .6rem">Add at least one <a href="sites.php">site</a> before adding guards.</div>';
+}
+
 echo '<div class="grid-2">';
 echo '<div><label>Name</label><input name="name" value="' . e($edit['name'] ?? '') . '" required maxlength="120"></div>';
-echo '<div><label>Phone (optional)</label><input name="phone" value="' . e($edit['phone'] ?? '') . '" maxlength="30"></div>';
+echo '<div><label>Phone (optional)</label><input name="phone" value="' . e($edit['phone'] ?? '') . '" maxlength="30" inputmode="tel"></div>';
 
 echo '<div><label>Site</label><select name="site_id" required><option value="">Choose…</option>';
 foreach ($sites as $sid => $sname) {
@@ -117,16 +121,15 @@ foreach ($roles as $rid => $rname) {
 echo '</select></div>';
 
 echo '<div><label>Personal daily rate (optional, overrides everything)</label>';
-echo '<input name="daily_rate_override" value="' . e($edit['daily_rate_override'] ?? '') . '" inputmode="decimal"></div>';
+echo '<input name="daily_rate_override" value="' . e($edit['daily_rate_override'] ?? '') . '" inputmode="decimal" placeholder="Blank = use site, role or company rate"></div>';
 echo '</div>';
-echo '<p><button class="btn" type="submit">' . ($edit ? 'Save changes' : 'Add guard') . '</button>';
-echo $edit ? ' <a href="guards.php">Cancel</a>' : '';
-echo '</p></form>';
+echo '<p style="margin:.9rem 0 0"><button class="btn" type="submit">' . ($edit ? 'Save changes' : 'Add guard') . '</button></p></form>';
 
+// ---- List ----
 if (!$guards) {
-    echo '<p class="muted">No guards yet.</p>';
+    echo '<div class="card"><p class="empty" style="margin:0">No guards yet. Add your first guard above.</p></div>';
 } else {
-    echo '<div class="table-wrap"><table><thead><tr><th>Name</th><th>Site</th><th>Role</th><th class="num">Base rate</th><th></th></tr></thead><tbody>';
+    echo '<div class="table-wrap"><table><thead><tr><th>Guard</th><th>Site</th><th>Role</th><th class="num">Base rate</th><th></th></tr></thead><tbody>';
     foreach ($guards as $g) {
         $r = resolve_rate(
             nullable_float($g['daily_rate_override']),
@@ -135,11 +138,14 @@ if (!$guards) {
             nullable_float($g['role_rate']),
             $companyDefault
         );
+        $sourceLabel = ['guard' => 'personal rate', 'task' => 'task', 'site' => 'site', 'role' => 'role', 'default' => 'company default'];
         echo '<tr' . ($g['active'] ? '' : ' class="inactive"') . '>';
-        echo '<td><a href="guard_calendar.php?id=' . (int)$g['id'] . '">' . e($g['name']) . '</a>' . ($g['phone'] ? '<br><span class="muted">' . e($g['phone']) . '</span>' : '') . '</td>';
+        echo '<td><span class="person"><span class="avatar" aria-hidden="true">' . e(initials((string)$g['name'])) . '</span>';
+        echo '<span class="who"><strong><a href="guard_calendar.php?id=' . (int)$g['id'] . '">' . e($g['name']) . '</a></strong>'
+           . ($g['phone'] ? '<small>' . e($g['phone']) . '</small>' : '') . '</span></span></td>';
         echo '<td>' . e($g['site_name']) . '</td>';
         echo '<td>' . e($g['role_name'] ?? '-') . '</td>';
-        echo '<td class="num">' . e(money($r['rate'])) . '<br><span class="muted">from ' . e($r['source']) . '</span></td>';
+        echo '<td class="num"><strong>' . e(money($r['rate'])) . '</strong><br><span class="muted">from ' . e($sourceLabel[$r['source']]) . '</span></td>';
         echo '<td><a href="guards.php?id=' . (int)$g['id'] . '">Edit</a> ';
         echo '<form method="post" class="inline">' . csrf_field();
         echo '<input type="hidden" name="action" value="toggle"><input type="hidden" name="id" value="' . (int)$g['id'] . '">';
@@ -147,6 +153,6 @@ if (!$guards) {
         echo '</tr>';
     }
     echo '</tbody></table></div>';
-    echo '<p class="muted">Base rate is before any task rate. A task chosen in the daily register can override it.</p>';
+    echo '<p class="muted">Base rate is before any task rate. A task chosen in the daily register can override it. Inactive guards stay in history but disappear from the register.</p>';
 }
 page_footer();
