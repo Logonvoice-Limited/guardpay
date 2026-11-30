@@ -28,13 +28,21 @@ $st = $pdo->prepare('SELECT * FROM companies WHERE id = ?');
 $st->execute([$cid]);
 $c = $st->fetch();
 
-page_header('Settings', $user);
+page_header('Settings', $user, ['subtitle' => 'These rates apply company-wide. Site, role, task and personal rates override them, most specific first.']);
+
 echo '<form method="post" class="card">' . csrf_field();
-echo '<label>Company name</label><input name="name" value="' . e($c['name']) . '" required>';
-echo '<label>Default daily rate (used when no guard, task, site or role rate applies)</label>';
-echo '<input name="default_daily_rate" value="' . e($c['default_daily_rate']) . '" inputmode="decimal" required>';
-echo '<label>Late pay percent (100 = a late day is paid in full)</label>';
-echo '<input name="late_pay_percent" value="' . e($c['late_pay_percent']) . '" inputmode="decimal" required>';
-echo '<p><button class="btn" type="submit">Save</button></p></form>';
-echo '<p class="muted">Changing a rate only affects days marked from now on. Days already marked keep the rate they were recorded with.</p>';
+echo '<div class="card-head"><h2 style="margin:0">Company</h2></div>';
+echo '<div class="grid-2">';
+echo '<div><label>Company name</label><input name="name" value="' . e($c['name']) . '" required></div>';
+echo '<div><label>Default daily rate</label><input name="default_daily_rate" value="' . e($c['default_daily_rate']) . '" inputmode="decimal" required>';
+echo '<small class="muted">Used when a guard has no personal, task, site or role rate.</small></div>';
+echo '<div><label>Late pay percent</label><input name="late_pay_percent" value="' . e($c['late_pay_percent']) . '" inputmode="decimal" required>';
+echo '<small class="muted">100 = a late day is paid in full. 50 = half pay for a late day.</small></div>';
+echo '</div>';
+echo '<p style="margin:.9rem 0 0"><button class="btn" type="submit">Save settings</button></p></form>';
+
+echo '<div class="card"><div class="card-head"><h2 style="margin:0">How pay is worked out</h2></div>';
+echo '<p class="muted" style="margin:0">For each day, one rate is chosen &mdash; most specific rule wins: <strong>personal rate</strong> &gt; <strong>task rate</strong> &gt; <strong>site rate</strong> &gt; <strong>role rate</strong> &gt; this <strong>company default</strong>. Earnings are then: present = 100% of the rate, late = the late percent, absent or off = nothing.</p>';
+echo '<p class="muted" style="margin:.6rem 0 0">Changing a rate only affects days marked from now on. Days already recorded keep the rate they were saved with.</p></div>';
+
 page_footer();
