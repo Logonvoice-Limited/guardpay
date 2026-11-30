@@ -166,14 +166,27 @@ if (!$sites) {
     exit;
 }
 
-echo '<form method="get" class="card row-form">';
-echo '<select name="site_id">';
+$prevDate = date('Y-m-d', strtotime($date . ' -1 day'));
+$nextDate = date('Y-m-d', strtotime($date . ' +1 day'));
+$base     = 'register_day.php?site_id=' . $siteId . '&date=';
+
+echo '<form method="get" class="card row-form daynav">';
+echo '<select name="site_id" aria-label="Site" data-auto>';
 foreach ($sites as $s) {
     echo '<option value="' . (int)$s['id'] . '"' . ((int)$s['id'] === $siteId ? ' selected' : '') . '>' . e($s['name']) . '</option>';
 }
 echo '</select>';
-echo '<input type="date" name="date" value="' . e($date) . '" max="' . e($today) . '">';
-echo '<button class="btn secondary" type="submit">Show</button></form>';
+echo '<a class="btn secondary" href="' . e($base . $prevDate) . '" aria-label="Previous day">&larr;</a>';
+echo '<input type="date" name="date" value="' . e($date) . '" max="' . e($today) . '" aria-label="Date" data-auto>';
+if ($date < $today) {
+    echo '<a class="btn secondary" href="' . e($base . $nextDate) . '" aria-label="Next day">&rarr;</a>';
+} else {
+    echo '<span class="btn secondary" aria-disabled="true" style="opacity:.4;cursor:default">&rarr;</span>';
+}
+if ($date !== $today) {
+    echo '<a class="btn link" href="' . e($base . $today) . '">Today</a>';
+}
+echo '<noscript><button class="btn secondary" type="submit">Show</button></noscript></form>';
 
 if (!$editable) {
     echo '<div class="flash info">' . e($why) . ' You can view this day but not change it.</div>';
@@ -186,33 +199,48 @@ if (!$guards) {
 }
 
 $dis = $editable ? '' : ' disabled';
+$letters = ['present' => 'P', 'late' => 'L', 'absent' => 'A', 'off' => 'O'];
+$short   = ['present' => 'Present', 'late' => 'Late', 'absent' => 'Absent', 'off' => 'Off'];
 
-echo '<form method="post">' . csrf_field();
+echo '<form method="post" id="regForm">' . csrf_field();
 echo '<input type="hidden" name="site_id" value="' . $siteId . '"><input type="hidden" name="date" value="' . e($date) . '">';
-echo '<p class="muted">' . e(date('l, j F Y', strtotime($date))) . ' · ' . e($siteMap[$siteId]['name']) . '</p>';
+echo '<h2 style="margin-top:.2rem">' . e(date('l, j F Y', strtotime($date))) . '</h2>';
+echo '<p class="muted" style="margin-top:-.3rem">' . e($siteMap[$siteId]['name']) . '. Tap a status for each guard, then save.</p>';
 
 foreach ($guards as $g) {
     $gid = (int)$g['id'];
     $ex  = $existing[$gid] ?? null;
     $curStatus = $ex['status'] ?? '';
     $curTask   = $ex ? (int)$ex['task_id'] : 0;
+    $hasMore   = $curTask || !empty($ex['note']);
 
-    echo '<div class="card guard-row">';
-    echo '<div><strong>' . e($g['name']) . '</strong>';
-    echo $g['role_name'] ? '<br><span class="muted">' . e($g['role_name']) . '</span>' : '';
+    echo '<div class="card g-card">';
+    echo '<div class="g-top"><span class="avatar" aria-hidden="true">' . e(initials((string)$g['name'])) . '</span>';
+    echo '<div class="g-id"><strong>' . e($g['name']) . '</strong><small>';
+    $bits = [];
+    if ($g['role_name']) {
+        $bits[] = e($g['role_name']);
+    }
     if ($ex) {
-        echo '<br><span class="muted">' . e(money($ex['earned'])) . ' earned (rate ' . e(money($ex['rate_snapshot'])) . ')</span>';
+        $bits[] = e(money($ex['earned'])) . ' earned (rate ' . e(money($ex['rate_snapshot'])) . ')';
+    }
+    echo $bits ? implode(' · ', $bits) : 'Not marked yet';
+    echo '</small></div>';
+    if ($admin) {
+        echo '<a class="btn link" href="guard_calendar.php?id=' . $gid . '&m=' . e(substr($date, 0, 7)) . '">Calendar</a>';
     }
     echo '</div>';
 
-    echo '<select name="status[' . $gid . ']"' . $dis . ' class="status-select"><option value="">- not marked -</option>';
+    echo '<div class="seg" role="radiogroup" aria-label="Status for ' . e($g['name']) . '">';
     foreach (STATUSES as $s) {
-        echo '<option value="' . $s . '"' . ($curStatus === $s ? ' selected' : '') . '>' . e(status_label($s)) . '</option>';
+        echo '<label class="seg-opt ' . $s . '"><input type="radio" name="status[' . $gid . ']" value="' . $s . '"'
+           . ($curStatus === $s ? ' checked' : '') . $dis . '><span><b>' . $letters[$s] . '</b>' . e($short[$s]) . '</span></label>';
     }
-    echo '</select>';
+    echo '</div>';
 
+    echo '<details class="more"' . ($hasMore ? ' open' : '') . '><summary>Task and note</summary><div class="more-in">';
     if ($tasks) {
-        echo '<select name="task[' . $gid . ']"' . $dis . '><option value="0">No task</option>';
+        echo '<select name="task[' . $gid . ']" aria-label="Task"' . $dis . '><option value="0">No task</option>';
         foreach ($tasks as $t) {
             if (!(int)$t['active'] && (int)$t['id'] !== $curTask) {
                 continue;
@@ -220,19 +248,76 @@ foreach ($guards as $g) {
             echo '<option value="' . (int)$t['id'] . '"' . ((int)$t['id'] === $curTask ? ' selected' : '') . '>' . e($t['name']) . '</option>';
         }
         echo '</select>';
-    } else {
-        echo '<div></div>';
     }
-
-    echo '<input name="note[' . $gid . ']" value="' . e($ex['note'] ?? '') . '" placeholder="Note (optional)" maxlength="255"' . $dis . '>';
+    echo '<input name="note[' . $gid . ']" value="' . e($ex['note'] ?? '') . '" placeholder="Note (optional)" aria-label="Note" maxlength="255"' . $dis . '>';
+    echo '</div></details>';
     echo '</div>';
 }
 
 if ($editable) {
-    echo '<p><button class="btn" type="submit">Save register</button> ';
-    echo '<button class="btn secondary" type="button" id="all-present">Mark unmarked as present</button></p>';
-    echo '<script>document.getElementById("all-present").addEventListener("click",function(){';
-    echo 'document.querySelectorAll(".status-select").forEach(function(s){if(s.value===""){s.value="present";}});});</script>';
+    echo '<div class="actionbar"><div class="livetally" id="liveTally" aria-live="polite"></div><div class="row-form">';
+    echo '<button class="btn secondary" type="button" id="all-present">Mark unmarked as present</button>';
+    echo '<button class="btn" type="submit">Save register</button></div></div>';
 }
 echo '</form>';
+?>
+<script>
+(function () {
+  Array.prototype.forEach.call(document.querySelectorAll('[data-auto]'), function (el) {
+    el.addEventListener('change', function () { el.form.submit(); });
+  });
+
+  var form = document.getElementById('regForm');
+  var out  = document.getElementById('liveTally');
+  if (!form || !out) return;
+  var cards = Array.prototype.slice.call(form.querySelectorAll('.g-card'));
+  var names = { present: 'Present', late: 'Late', absent: 'Absent', off: 'Off', none: 'Not marked' };
+  var submitting = false;
+
+  function tally() {
+    var c = { present: 0, late: 0, absent: 0, off: 0, none: 0 };
+    cards.forEach(function (card) {
+      var r = card.querySelector('input[type=radio]:checked');
+      c[r ? r.value : 'none']++;
+    });
+    out.textContent = '';
+    Object.keys(names).forEach(function (k) {
+      var s = document.createElement('span');
+      var b = document.createElement('b');
+      b.textContent = c[k];
+      s.appendChild(b);
+      s.appendChild(document.createTextNode(' ' + names[k]));
+      out.appendChild(s);
+    });
+  }
+  tally();
+
+  form.addEventListener('change', function (e) {
+    var card = e.target.closest('.g-card');
+    if (card) card.classList.add('changed');
+    tally();
+  });
+  form.addEventListener('input', function (e) {
+    var card = e.target.closest('.g-card');
+    if (card) card.classList.add('changed');
+  });
+
+  var all = document.getElementById('all-present');
+  if (all) all.addEventListener('click', function () {
+    cards.forEach(function (card) {
+      if (!card.querySelector('input[type=radio]:checked')) {
+        var p = card.querySelector('input[value=present]');
+        if (p) { p.checked = true; card.classList.add('changed'); }
+      }
+    });
+    tally();
+  });
+
+  form.addEventListener('submit', function () { submitting = true; });
+  window.addEventListener('beforeunload', function (e) {
+    if (!submitting && form.querySelector('.changed')) { e.preventDefault(); e.returnValue = ''; }
+  });
+})();
+</script>
+<?php
 page_footer();
