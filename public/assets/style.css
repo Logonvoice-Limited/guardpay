@@ -261,3 +261,91 @@ tfoot td { font-weight: 700; background: #f3f6f7; border-top: 1px solid var(--li
   .hero { background: #fff; color: #000; box-shadow: none; }
   .hero h1, .hero p, .hero .date { color: #000; }
 }
+
+/* ---------- Daily register: tap buttons ---------- */
+.daynav { align-items: center; }
+.daynav select, .daynav input[type=date], .daynav input[type=month] { flex: 1 1 150px; }
+.g-card { padding: .95rem 1rem; transition: box-shadow .15s; }
+.g-card.changed { box-shadow: 0 0 0 2px #2f8fd8, var(--shadow); }
+.g-top { display: flex; align-items: center; gap: .7rem; margin-bottom: .8rem; }
+.g-top .avatar { width: 40px; height: 40px; background: var(--ink); color: var(--hivis); font-size: .9rem; }
+.g-id { flex: 1; min-width: 0; line-height: 1.3; }
+.g-id strong { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.g-id small { color: var(--muted); }
+
+.seg { display: grid; grid-template-columns: repeat(4, 1fr); gap: .45rem; }
+.seg-opt { position: relative; margin: 0; cursor: pointer; font-weight: 600; }
+.seg-opt input { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; margin: 0; padding: 0; border: 0; opacity: 0; cursor: pointer; }
+.seg-opt span {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .15rem;
+  min-height: 58px; border-radius: 12px; border: 2px solid var(--line); background: #fff; color: var(--muted);
+  font-size: .8rem; transition: background .12s, border-color .12s, color .12s, transform .08s;
+}
+.seg-opt span b { font-size: 1.3rem; line-height: 1; color: inherit; }
+.seg-opt:active span { transform: scale(.97); }
+.seg-opt.present input:checked + span { background: var(--present); border-color: var(--present); color: #fff; }
+.seg-opt.late input:checked + span    { background: var(--late);    border-color: var(--late);    color: #3d2a00; }
+.seg-opt.absent input:checked + span  { background: var(--absent);  border-color: var(--absent);  color: #fff; }
+.seg-opt.off input:checked + span     { background: var(--off);     border-color: var(--off);     color: #fff; }
+.seg-opt input:focus-visible + span { outline: 3px solid #2f8fd8; outline-offset: 2px; }
+.seg-opt input:disabled { cursor: not-allowed; }
+.seg-opt input:disabled + span { opacity: .6; }
+
+details.more summary { cursor: pointer; color: var(--link); font-size: .9rem; margin-top: .7rem; min-height: 32px; display: flex; align-items: center; }
+.more-in { display: grid; gap: .5rem; margin-top: .3rem; }
+@media (min-width: 700px) { .more-in { grid-template-columns: 1fr 2fr; } }
+
+.actionbar {
+  position: sticky; bottom: calc(88px + env(safe-area-inset-bottom)); z-index: 20; margin-top: .5rem;
+  display: flex; flex-wrap: wrap; gap: .6rem 1rem; align-items: center; justify-content: space-between;
+  padding: .7rem .9rem; border-radius: 16px; background: rgba(255, 255, 255, .95);
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  border: 1px solid var(--line); box-shadow: 0 12px 30px -12px rgba(16, 38, 58, .35);
+}
+.livetally { display: flex; flex-wrap: wrap; gap: .25rem .9rem; font-size: .88rem; color: var(--muted); }
+.livetally b { color: var(--ink); font-variant-numeric: tabular-nums; }
+
+/* ---------- Guard calendar ---------- */
+.tally-month { margin-top: 0; }
+.tally .earned { grid-column: 1 / -1; background: var(--ink); border-left: 4px solid var(--hivis); }
+.tally .earned .n { color: #fff; font-size: 1.9rem; }
+.tally .earned .l { color: #aebfce; }
+@media (min-width: 700px) { .tally .earned { grid-column: auto; } .tally-month { grid-template-columns: 1.6fr repeat(5, 1fr); } }
+
+.cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.cal-h { text-align: center; font-size: .8rem; color: var(--muted); font-weight: 650; padding: .2rem 0; }
+.cal-day {
+  position: relative; display: flex; flex-direction: column; justify-content: space-between; text-align: left;
+  aspect-ratio: 1 / 1.05; min-height: 50px; padding: .3rem .35rem; border-radius: 10px; border: 2px solid transparent;
+  background: #f3f6f7; color: var(--text); font: inherit; cursor: pointer;
+}
+.cal-day .d { font-size: .85rem; font-weight: 650; align-self: flex-start; }
+.cal-day .s { font-size: 1.15rem; font-weight: 800; line-height: 1; align-self: flex-end; }
+.cal-day .amt { display: none; font-size: .72rem; font-variant-numeric: tabular-nums; }
+@media (min-width: 640px) { .cal-day { aspect-ratio: auto; min-height: 86px; } .cal-day .amt { display: block; } }
+.cal-day.present  { background: var(--present-bg); color: var(--present-tx); border-color: var(--present); }
+.cal-day.late     { background: var(--late-bg);    color: var(--late-tx);    border-color: var(--late); }
+.cal-day.absent   { background: var(--absent-bg);  color: var(--absent-tx);  border-color: var(--absent); }
+.cal-day.off      { background: var(--off-bg);     color: var(--off-tx);     border-color: var(--off); }
+.cal-day.unmarked { background: #fff; color: var(--muted); border: 2px dashed #8c9ba6; }
+.cal-day.future, .cal-day.before { background: transparent; color: #aab7c0; cursor: default; }
+.cal-day.before { background: repeating-linear-gradient(135deg, transparent 0 6px, #e6ecef 6px 7px); }
+.cal-day.today .d { background: var(--ink); color: #fff; border-radius: 99px; padding: 0 .45rem; }
+.cal-day[aria-pressed=true] { box-shadow: 0 0 0 3px #2f8fd8; }
+.cal-day:focus-visible { outline: 3px solid #2f8fd8; outline-offset: 2px; }
+.cal-blank { min-height: 0; }
+
+.cal-legend { display: flex; flex-wrap: wrap; gap: .35rem 1rem; margin-top: .9rem; font-size: .85rem; color: var(--muted); }
+.cal-legend i { display: inline-block; width: 12px; height: 12px; border-radius: 4px; margin-right: .35rem; vertical-align: -1px; border: 2px solid transparent; }
+.cal-legend .present { background: var(--present); } .cal-legend .late { background: var(--late); }
+.cal-legend .absent { background: var(--absent); }   .cal-legend .off { background: var(--off); }
+.cal-legend .unmarked { border: 2px dashed #8c9ba6; background: #fff; }
+
+.day-detail dl { display: grid; grid-template-columns: auto 1fr; gap: .3rem 1.1rem; margin: .4rem 0 1rem; }
+.day-detail dt { color: var(--muted); }
+.day-detail dd { margin: 0; font-weight: 600; word-break: break-word; }
+
+@media print {
+  .cal-day, .tally > div, .pill { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .actionbar, #dayDetail, .daynav { display: none !important; }
+}
