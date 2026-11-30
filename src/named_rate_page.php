@@ -61,35 +61,38 @@ function named_rate_page(string $table, string $title, string $singular, string 
     $st->execute([$cid]);
     $rows = $st->fetchAll();
 
-    page_header($title, $user);
-    echo '<p class="muted">' . e($help) . '</p>';
+    $active = array_filter($rows, fn($r) => (int)$r['active'] === 1);
+    $inactive = array_filter($rows, fn($r) => (int)$r['active'] !== 1);
 
+    page_header($title, $user, ['subtitle' => $help]);
+
+    // ---- Quick add ----
     echo '<form method="post" class="card row-form">' . csrf_field();
     echo '<input type="hidden" name="action" value="add">';
     echo '<input name="name" placeholder="' . e(ucfirst($singular)) . ' name" required maxlength="120">';
     echo '<input name="daily_rate" placeholder="Daily rate (optional)" inputmode="decimal">';
     echo '<button class="btn" type="submit">Add</button></form>';
 
+    // ---- Table of rows ----
     if (!$rows) {
-        echo '<p class="muted">Nothing here yet.</p>';
-    }
-
-    foreach ($rows as $r) {
-        $cls = $r['active'] ? '' : ' inactive';
-        echo '<div class="card' . $cls . '">';
-        echo '<form method="post" class="row-form">' . csrf_field();
-        echo '<input type="hidden" name="action" value="update">';
-        echo '<input type="hidden" name="id" value="' . (int)$r['id'] . '">';
-        echo '<input name="name" value="' . e($r['name']) . '" required maxlength="120">';
-        echo '<input name="daily_rate" value="' . e($r['daily_rate'] ?? '') . '" placeholder="No rate" inputmode="decimal">';
-        echo '<button class="btn secondary" type="submit">Save</button></form>';
-
-        echo '<form method="post" class="inline">' . csrf_field();
-        echo '<input type="hidden" name="action" value="toggle">';
-        echo '<input type="hidden" name="id" value="' . (int)$r['id'] . '">';
-        echo '<button class="btn link" type="submit">' . ($r['active'] ? 'Deactivate' : 'Activate') . '</button>';
-        echo $r['active'] ? '' : ' <span class="muted">(inactive)</span>';
-        echo '</form></div>';
+        echo '<div class="card"><p class="empty" style="margin:0">Nothing here yet. Add your first ' . e($singular) . ' above.</p></div>';
+    } else {
+        echo '<div class="table-wrap"><table><thead><tr><th>Name</th><th class="num">Daily rate</th><th></th></tr></thead><tbody>';
+        foreach ($rows as $r) {
+            echo '<tr' . ((int)$r['active'] ? '' : ' class="inactive"') . '>';
+            echo '<td><form method="post" class="row-form" style="flex-wrap:nowrap">' . csrf_field();
+            echo '<input type="hidden" name="action" value="update"><input type="hidden" name="id" value="' . (int)$r['id'] . '">';
+            echo '<input name="name" value="' . e($r['name']) . '" required maxlength="120" aria-label="Name">';
+            echo '<input name="daily_rate" value="' . e($r['daily_rate'] ?? '') . '" placeholder="No rate" inputmode="decimal" aria-label="Daily rate">';
+            echo '<button class="btn small secondary" type="submit">Save</button></form></td>';
+            echo '<td class="num">' . ($r['daily_rate'] !== null ? '<strong>' . e(money($r['daily_rate'])) . '</strong>' : '<span class="muted">—</span>') . '</td>';
+            echo '<td><form method="post" class="inline">' . csrf_field();
+            echo '<input type="hidden" name="action" value="toggle"><input type="hidden" name="id" value="' . (int)$r['id'] . '">';
+            echo '<button class="btn link" type="submit">' . ((int)$r['active'] ? 'Deactivate' : 'Activate') . '</button></form></td>';
+            echo '</tr>';
+        }
+        echo '</tbody></table></div>';
+        echo '<p class="muted">' . count($active) . ' active, ' . count($inactive) . ' inactive. Rates left blank fall through to the next rule: ' . ($table === 'tasks' ? 'site, then role, then the company default.' : ($table === 'sites' ? 'role, then the company default.' : 'the company default.')) . ' Deactivating keeps history intact.</p>';
     }
 
     page_footer();
