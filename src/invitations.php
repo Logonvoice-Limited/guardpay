@@ -308,11 +308,12 @@ function accept_guard_invitation(array $invitation, array $input): array
         ]);
         $userId = (int)$pdo->lastInsertId();
 
-        $link = $pdo->prepare('UPDATE guards SET user_id = ? WHERE id = ? AND company_id = ? AND user_id IS NULL');
+        // active = 1: a guard deactivated after being invited must not be able to register.
+        $link = $pdo->prepare('UPDATE guards SET user_id = ? WHERE id = ? AND company_id = ? AND user_id IS NULL AND active = 1');
         $link->execute([$userId, (int)$invitation['guard_id'], (int)$invitation['company_id']]);
         if ($link->rowCount() !== 1) {
             $pdo->rollBack();
-            return ['ok' => false, 'error' => 'This guard already has an account. Ask your supervisor for help.'];
+            return ['ok' => false, 'error' => 'This guard already has an account or is no longer active. Ask your supervisor for help.'];
         }
 
         $pdo->prepare('UPDATE user_invitations SET accepted_user_id = ? WHERE id = ?')
