@@ -13,8 +13,8 @@ declare(strict_types=1);
  *
  * Navigation:
  *   - Floating bar at the bottom: the daily-work pages (Home, Daily Register, Payroll) + Menu.
- *   - Sidebar: management pages (Guards, Sites, Roles, Tasks, Supervisors, Settings) and the account.
- *     Always visible on desktop for admins; on phones it slides in when you tap Menu.
+ *   - Sidebar: management pages (Guards, Sites, Roles, Tasks, Supervisors, Settings), the tour,
+ *     and the account. Always visible on desktop for admins; on phones it slides in on Menu.
  */
 
 /** Small line icons (24x24 viewBox), drawn inline so nothing has to be downloaded. */
@@ -30,6 +30,7 @@ function icon(string $name): string
         'tasks'    => '<path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6h.01M4 12h.01M4 18h.01"/>',
         'super'    => '<path d="M12 3 4 6v6c0 4.5 3.2 7.8 8 9 4.8-1.2 8-4.5 8-9V6l-8-3Z"/>',
         'settings' => '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
+        'help'     => '<circle cx="12" cy="12" r="9"/><path d="M9.4 9.4a2.7 2.7 0 1 1 3.9 2.4c-.9.5-1.3 1-1.3 2"/><path d="M12 17h.01"/>',
         'menu'     => '<path d="M4 7h16M4 12h16M4 17h16"/>',
         'close'    => '<path d="M6 6l12 12M18 6 6 18"/>',
         'logout'   => '<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 8l-4 4 4 4"/><path d="M6 12h10"/>',
@@ -66,10 +67,14 @@ function nav_items(?array $user): array
     if (!$user) {
         return ['dock' => [], 'side' => []];
     }
-    $dock = [
-        ['dashboard.php',    'Home',     'home'],
-        ['register_day.php', 'Register', 'register'],
-    ];
+    // The bottom bar follows permissions, so nobody is shown a page that would refuse them.
+    $dock = [];
+    if (can('attendance.view', $user)) {
+        $dock[] = ['dashboard.php',    'Home',     'home'];
+        $dock[] = ['register_day.php', 'Register', 'register'];
+    }
+    // The pages below are still admin-only; they move to permissions one at a time,
+    // each with its own site scoping, so managers never see more than their sites.
     $side = [];
     if (is_admin($user)) {
         $dock[] = ['payroll.php', 'Payroll', 'payroll'];
@@ -121,6 +126,7 @@ function page_header(string $title, ?array $user = null, array $opts = []): void
     echo '<title>' . e($title) . ' · ' . e($app) . '</title>';
     echo '<link rel="icon" href="' . e($favicon) . '">';
     echo '<link rel="stylesheet" href="assets/style.css?v=' . (int)$v . '">';
+    echo '<link rel="stylesheet" href="assets/tour.css?v=' . (int)$v . '">';
     echo '</head><body class="app' . ($admin ? ' has-side' : '') . ($user ? ' has-dock' : '') . '">';
 
     // ---- Sidebar (slide-in on phones, fixed on desktop for admins) ----
@@ -137,8 +143,15 @@ function page_header(string $title, ?array $user = null, array $opts = []): void
             }
             echo '</nav>';
         } else {
-            echo '<p class="side-note">You mark attendance for your own sites. Use the bar at the bottom to move around.</p>';
+            echo '<p class="side-note">' . ($user && can('attendance.mark', $user)
+                ? 'You mark attendance for your own sites. Use the bar at the bottom to move around.'
+                : 'You can view attendance for your own sites. Use the bar at the bottom to move around.') . '</p>';
         }
+
+        // The tour: restartable any time, self-paced, once per user by default.
+        echo '<div class="side-label">Help</div><nav class="side-nav">';
+        echo '<a href="#" data-tour-restart>' . icon('help') . '<span>Take the tour</span></a>';
+        echo '</nav>';
 
         echo '<div class="side-user"><span class="avatar">' . e(initials((string)$user['name'])) . '</span>';
         echo '<span class="side-who"><strong>' . e($user['name']) . '</strong><small>' . e(ucfirst((string)$user['role'])) . '</small></span>';
@@ -210,6 +223,9 @@ function page_footer(): void
            . 'x.addEventListener("click",function(){set(false)});'
            . 'document.addEventListener("keydown",function(e){if(e.key==="Escape"){set(false)}});'
            . '})();</script>';
+
+        // The interactive, self-paced tour (config + engine).
+        tour_render($user);
     }
     echo '</body></html>';
 }
