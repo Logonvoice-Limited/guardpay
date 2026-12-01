@@ -7,8 +7,10 @@ require APP_ROOT . '/src/helpers.php';
 require APP_ROOT . '/src/db.php';
 require APP_ROOT . '/src/rates.php';
 require APP_ROOT . '/src/auth.php';
+require APP_ROOT . '/src/invitations.php';
 require APP_ROOT . '/src/layout.php';
 require APP_ROOT . '/src/named_rate_page.php';
+require APP_ROOT . '/src/tour.php';
 
 if (config('app.debug', false)) {
     ini_set('display_errors', '1');
