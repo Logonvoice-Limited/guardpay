@@ -1,6 +1,6 @@
 <?php
 require __DIR__ . '/../src/bootstrap.php';
-$user  = require_login();
+$user  = require_permission('attendance.view');
 $cid   = (int)$user['company_id'];
 $admin = is_admin($user);
 $pdo   = db();
@@ -41,6 +41,13 @@ if ($editable) {
     }
 }
 
+// Viewing is not marking: a role with attendance.view alone gets a read-only register.
+$canMark = can('attendance.mark', $user);
+if ($editable && !$canMark) {
+    $editable = false;
+    $why = 'You can view attendance, but your role is not allowed to mark it.';
+}
+
 // ---- Data for this site and date ----
 $company = null;
 $guards = $tasks = $existing = [];
@@ -70,6 +77,9 @@ if ($siteId) {
 if (is_post()) {
     csrf_check();
 
+    if (!$canMark) {
+        deny_access();
+    }
     if (!$siteId) {
         flash('error', 'No site available.');
         redirect('register_day.php');
@@ -131,11 +141,18 @@ if (is_post()) {
                             updated_by = ?, updated_at = NOW(), note = ?
                      WHERE id = ? AND company_id = ?'
                 )->execute([$siteId, $taskId ?: null, $status, $rate, $earned, (int)$user['id'], $note, (int)$ex['id'], $cid]);
+                audit_log('attendance.updated', 'attendance', (int)$ex['id'], [
+                    'guard_id' => $gid, 'date' => $date,
+                    'from' => $ex['status'], 'to' => $status,
+                ], $user);
             } else {
                 $pdo->prepare(
                     "INSERT INTO attendance (company_id, guard_id, site_id, task_id, work_date, status, rate_snapshot, earned, marked_by, marked_method, note)
                      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'manual', ?)"
                 )->execute([$cid, $gid, $siteId, $taskId ?: null, $date, $status, $rate, $earned, (int)$user['id'], $note]);
+                audit_log('attendance.marked', 'attendance', (int)$pdo->lastInsertId(), [
+                    'guard_id' => $gid, 'date' => $date, 'status' => $status,
+                ], $user);
             }
             $saved++;
         }
@@ -224,7 +241,7 @@ foreach ($guards as $g) {
     if ($ex) {
         $bits[] = e(money($ex['earned'])) . ' earned (rate ' . e(money($ex['rate_snapshot'])) . ')';
     }
-    echo $bits ? implode(' · ', $bits) : 'Not marked yet';
+    echo $bits ? implode(' �� ', $bits) : 'Not marked yet';
     echo '</small></div>';
     if ($admin) {
         echo '<a class="btn link" href="guard_calendar.php?id=' . $gid . '&m=' . e(substr($date, 0, 7)) . '">Calendar</a>';
