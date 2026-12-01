@@ -1,6 +1,6 @@
 <?php
 require __DIR__ . '/../src/bootstrap.php';
-$user  = require_login();
+$user  = require_permission('attendance.view');
 $cid   = (int)$user['company_id'];
 $admin = is_admin($user);
 $pdo   = db();
