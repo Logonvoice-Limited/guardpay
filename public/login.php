@@ -5,32 +5,74 @@ header('X-Frame-Options: DENY');
 header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: same-origin');
 
-if (current_user()) {
-    redirect('dashboard.php');
+/** Where a signed-in user lands. Guards go to their own page once it exists. */
+function post_login_url(array $user): string
+{
+    if ($user['role'] === 'guard') {
+        return is_file(__DIR__ . '/guard_home.php') ? 'guard_home.php' : '';
+    }
+    return 'dashboard.php';
 }
 
-$error  = '';
-$email  = '';
-$dbDown = false;
-$noUsers = false;
+if ($me = current_user()) {
+    $to = post_login_url($me);
+    if ($to !== '') {
+        redirect($to);
+    }
+    logout_user(); // a guard account with no guard page yet: do not leave it half signed in
+    session_start();
+}
+
+// A real bcrypt hash of a throwaway string. Verified when the account does not
+// exist, so a wrong username takes as long as a wrong password.
+const DUMMY_HASH = '$2y$10$mQ/WDp3ji1K8geKGPy479e/mqhV0IUb5nV8uUcAigDTfV/L3XdZMa';
+
+$error      = '';
+$identifier = '';
+$dbDown     = false;
+$noUsers    = false;
 
 try {
     if (is_post()) {
         csrf_check();
-        $email = strtolower(trim((string)($_POST['email'] ?? '')));
-        $pass  = (string)($_POST['password'] ?? '');
+        $identifier = strtolower(trim((string)($_POST['identifier'] ?? '')));
+        $pass       = (string)($_POST['password'] ?? '');
 
-        $st = db()->prepare('SELECT id, password_hash, active FROM users WHERE email = ? LIMIT 1');
-        $st->execute([$email]);
-        $u = $st->fetch();
+        if ($identifier === '' || $pass === '') {
+            $error = 'Enter your email or username and your password.';
+        } elseif (login_throttled($identifier)) {
+            // Do not record this attempt: it would extend the lockout for the real owner.
+            audit_log('login.throttled');
+            $error = 'Too many failed attempts. Please wait 15 minutes and try again.';
+        } else {
+            // Emails contain "@", usernames never do, so the two cannot collide.
+            $column = strpos($identifier, '@') !== false ? 'email' : 'username';
+            $st = db()->prepare("SELECT id, company_id, role, password_hash, active FROM users WHERE {$column} = ? LIMIT 1");
+            $st->execute([$identifier]);
+            $u = $st->fetch();
 
-        if ($u && (int)$u['active'] && password_verify($pass, $u['password_hash'])) {
-            login_user((int)$u['id']);
-            redirect('dashboard.php');
+            $ok = password_verify($pass, $u ? $u['password_hash'] : DUMMY_HASH) && $u && (int)$u['active'];
+
+            if ($ok && post_login_url($u) === '') {
+                $error = 'Guard self-service is not available yet. Please see your supervisor.';
+            } elseif ($ok) {
+                record_login_attempt($identifier, true);
+                if (password_needs_rehash($u['password_hash'], PASSWORD_DEFAULT)) {
+                    db()->prepare('UPDATE users SET password_hash = ? WHERE id = ?')
+                        ->execute([password_hash($pass, PASSWORD_DEFAULT), (int)$u['id']]);
+                }
+                login_user((int)$u['id']);
+                audit_log('login.success', 'user', (int)$u['id'], [], $u);
+                redirect(post_login_url($u));
+            } else {
+                record_login_attempt($identifier, false);
+                // Known account: log it against that account. Unknown: log nothing typed
+                // by the visitor, since people sometimes paste a password into this box.
+                audit_log('login.failed', $u ? 'user' : null, $u ? (int)$u['id'] : null, [], $u ?: null);
+                usleep(400000); // small pause on a failed attempt
+                $error = 'Invalid email, username or password.';
+            }
         }
-
-        usleep(400000); // small pause on a failed attempt: slows down password guessing
-        $error = 'Invalid email or password.';
     }
 
     // A brand-new install has no users yet, so offer the one-time company setup.
@@ -51,7 +93,7 @@ $app         = config('app.name', 'GuardPay');
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#12283b">
-<title>Log in · <?= e($app) ?></title>
+<title>Log in �� <?= e($app) ?></title>
 <style>
   :root {
     --ink: #12283b; --ink-2: #1d3a54; --hivis: #d8f03c;
@@ -157,7 +199,7 @@ $app         = config('app.name', 'GuardPay');
 <main class="panel">
   <div class="box">
     <h2>Log in</h2>
-    <p class="sub">Use the email your administrator gave you.</p>
+    <p class="sub">Use the email or username your administrator gave you.</p>
 
     <?php if ($dbDown): ?>
       <div class="error" role="alert">The system can't reach its database right now. Please tell your administrator.</div>
@@ -167,8 +209,8 @@ $app         = config('app.name', 'GuardPay');
 
     <form method="post" autocomplete="on">
       <?= csrf_field() ?>
-      <label for="email">Email</label>
-      <input id="email" type="email" name="email" value="<?= e($email) ?>" autocomplete="username" required>
+      <label for="identifier">Email or username</label>
+      <input id="identifier" type="text" name="identifier" value="<?= e($identifier) ?>" autocomplete="username" autocapitalize="none" spellcheck="false" required>
 
       <label for="password">Password</label>
       <div class="pw">
@@ -206,7 +248,7 @@ $app         = config('app.name', 'GuardPay');
   });
   // Autofocus only on wide screens (on phones it pops the keyboard over the page)
   if (window.matchMedia('(min-width: 861px)').matches) {
-    document.getElementById(<?= json_encode($error && $email ? 'password' : 'email') ?>).focus();
+    document.getElementById(<?= json_encode($error && $identifier ? 'password' : 'identifier') ?>).focus();
   }
 })();
 </script>
