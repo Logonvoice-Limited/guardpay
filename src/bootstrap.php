@@ -8,6 +8,8 @@ require APP_ROOT . '/src/db.php';
 require APP_ROOT . '/src/rates.php';
 require APP_ROOT . '/src/auth.php';
 require APP_ROOT . '/src/invitations.php';
+require APP_ROOT . '/src/profile_photos.php';
+require APP_ROOT . '/src/registration_codes.php';
 require APP_ROOT . '/src/layout.php';
 require APP_ROOT . '/src/named_rate_page.php';
 require APP_ROOT . '/src/tour.php';
@@ -30,4 +32,4 @@ session_set_cookie_params([
     'samesite' => 'Lax',
 ]);
 session_name('guardpay_session');
-session_start();
+session_start();

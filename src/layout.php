@@ -34,6 +34,7 @@ function icon(string $name): string
         'menu'     => '<path d="M4 7h16M4 12h16M4 17h16"/>',
         'team'     => '<circle cx="12" cy="8" r="3.2"/><path d="M5 20c0-3.9 3.1-7 7-7s7 3.1 7 7"/>',
         'approve'  => '<circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/>',
+        'key'      => '<circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M16 7l3 3"/>',
         'close'    => '<path d="M6 6l12 12M18 6 6 18"/>',
         'logout'   => '<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 8l-4 4 4 4"/><path d="M6 12h10"/>',
     ];
@@ -123,6 +124,9 @@ function nav_items(?array $user): array
     $people = [];
     if (can('guards.view', $user)) {
         $people[] = ['team.php', 'Team', 'team'];
+    }
+    if (can('guards.create', $user)) {
+        $people[] = ['codes.php', 'Join codes', 'key'];
     }
     if (can('guards.approve', $user)) {
         $people[] = ['approvals.php', 'Approvals', 'approve', pending_count($user)];
@@ -293,4 +297,4 @@ function page_footer(): void
         tour_render($user);
     }
     echo '</body></html>';
-}
+}
