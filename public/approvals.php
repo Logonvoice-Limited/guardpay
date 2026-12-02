@@ -6,17 +6,23 @@
  * at their own sites; an admin sees all of them.
  *
  *   Approve  the account becomes active and the guard can sign in.
- *   Reject   the pending account and its photo are deleted and the guard record is freed,
- *            so the guard can be invited again. The decision is kept in the audit log.
+ *   Reject   the pending account and its photo are deleted. An invited guard's record is
+ *            freed so they can be invited again; a guard who registered with a site code
+ *            has no record worth keeping, so it is deleted too and they can register again.
+ *            The decision is kept in the audit log.
  *
  * Rules enforced on the server for every decision:
  *   - the registration must still be pending (a second click or a second reviewer cannot
  *     decide it twice),
  *   - the guard's site must be one of the reviewer's sites,
  *   - nobody can approve their own account,
- *   - a guard who has been deactivated since registering cannot be approved.
+ *   - an invited guard who has been deactivated since registering cannot be approved.
  *
- * Needs migrations 001 and 002.
+ * Guards who registered with a site code (users.registration_code_id is set) are different
+ * in one way: their guard record is created INACTIVE at registration, so that nobody shows
+ * up in the daily register or payroll before being approved. Approving switches it on.
+ *
+ * Needs migrations 001, 002 and 003.
  */
 require __DIR__ . '/../src/bootstrap.php';
 
@@ -31,7 +37,8 @@ $siteIds = array_map('intval', array_column($sites, 'id'));
 function approvals_find(PDO $pdo, array $user, int $userId): ?array
 {
     $st = $pdo->prepare(
-        "SELECT u.id, u.name, u.username, u.photo_path, g.id AS guard_id, g.site_id, g.active AS guard_active
+        "SELECT u.id, u.name, u.username, u.photo_path, u.registration_code_id,
+                g.id AS guard_id, g.site_id, g.active AS guard_active
          FROM users u
          JOIN guards g ON g.user_id = u.id
          WHERE u.id = ? AND u.company_id = ? AND u.role = 'guard' AND u.status = 'pending'
@@ -69,26 +76,45 @@ if (is_post()) {
             audit_log('access.denied', 'user', $userId, ['action' => 'registration.self_' . $action], $user);
             flash('error', 'You cannot decide your own registration.');
         } elseif ($action === 'approve') {
-            if (!(int)$reg['guard_active']) {
+            $fromCode = $reg['registration_code_id'] !== null;
+            if (!(int)$reg['guard_active'] && !$fromCode) {
                 flash('error', 'This guard is inactive. Reactivate the guard first, or reject the registration.');
             } else {
-                $st = $pdo->prepare(
-                    "UPDATE users SET status = 'active', active = 1, approved_by = ?, approved_at = NOW()
-                     WHERE id = ? AND status = 'pending'"
-                );
-                $st->execute([(int)$user['id'], $userId]);
-                if ($st->rowCount() === 1) {
-                    audit_log('registration.approved', 'user', $userId, [
-                        'guard_id' => (int)$reg['guard_id'], 'username' => $reg['username'],
-                    ], $user);
-                    flash('success', $reg['name'] . ' is approved and can sign in now.');
-                } else {
-                    flash('error', 'Someone else already decided this registration.');
+                try {
+                    $pdo->beginTransaction();
+                    $st = $pdo->prepare(
+                        "UPDATE users SET status = 'active', active = 1, approved_by = ?, approved_at = NOW()
+                         WHERE id = ? AND status = 'pending'"
+                    );
+                    $st->execute([(int)$user['id'], $userId]);
+                    if ($st->rowCount() !== 1) {
+                        $pdo->rollBack();
+                        flash('error', 'Someone else already decided this registration.');
+                    } else {
+                        if ($fromCode) {
+                            // Their guard record has been waiting, inactive. Switch it on with the account.
+                            $pdo->prepare('UPDATE guards SET active = 1 WHERE id = ? AND user_id = ?')
+                                ->execute([(int)$reg['guard_id'], $userId]);
+                        }
+                        $pdo->commit();
+                        audit_log('registration.approved', 'user', $userId, [
+                            'guard_id' => (int)$reg['guard_id'], 'username' => $reg['username'],
+                            'via'      => $fromCode ? 'code' : 'invitation',
+                        ], $user);
+                        flash('success', $reg['name'] . ' is approved and can sign in now.');
+                    }
+                } catch (Throwable $ex) {
+                    if ($pdo->inTransaction()) {
+                        $pdo->rollBack();
+                    }
+                    error_log('approvals approve failed: ' . $ex->getMessage());
+                    flash('error', 'Could not approve that registration. Please try again.');
                 }
             }
         } else { // reject
             $reason = trim((string)($_POST['reason'] ?? ''));
             $reason = text_cut($reason, 200);
+            $fromCode = $reg['registration_code_id'] !== null;
             try {
                 $pdo->beginTransaction();
                 $pdo->prepare('UPDATE guards SET user_id = NULL WHERE id = ? AND user_id = ?')
@@ -99,13 +125,21 @@ if (is_post()) {
                     $pdo->rollBack();
                     flash('error', 'Someone else already decided this registration.');
                 } else {
+                    if ($fromCode) {
+                        // Created by the registration, still inactive and unlinked: nothing refers to it.
+                        $pdo->prepare('DELETE FROM guards WHERE id = ? AND user_id IS NULL AND active = 0')
+                            ->execute([(int)$reg['guard_id']]);
+                    }
                     $pdo->commit();
                     approvals_delete_photo($reg['photo_path']);
                     audit_log('registration.rejected', 'user', $userId, [
                         'guard_id' => (int)$reg['guard_id'], 'username' => $reg['username'],
+                        'via'      => $fromCode ? 'code' : 'invitation',
                         'reason'   => $reason !== '' ? $reason : null,
                     ], $user);
-                    flash('success', 'Registration rejected. You can invite ' . $reg['name'] . ' again from the Team page.');
+                    flash('success', $fromCode
+                        ? 'Registration rejected. ' . $reg['name'] . ' can register again with a site code.'
+                        : 'Registration rejected. You can invite ' . $reg['name'] . ' again from the Team page.');
                 }
             } catch (Throwable $ex) {
                 if ($pdo->inTransaction()) {
@@ -127,7 +161,7 @@ if ($siteIds) {
     $st = $pdo->prepare(
         "SELECT u.id, u.name, u.username, u.phone, u.photo_path,
                 TIMESTAMPDIFF(MINUTE, u.created_at, NOW()) AS minutes_ago,
-                s.name AS site_name, g.active AS guard_active
+                s.name AS site_name, g.active AS guard_active, (u.registration_code_id IS NOT NULL) AS from_code
          FROM users u
          JOIN guards g ON g.user_id = u.id
          JOIN sites s ON s.id = g.site_id
@@ -176,19 +210,22 @@ if (!$sites) {
         if (!$p['photo_path']) {
             echo '<p class="muted" style="margin:.4rem 0 0">No photo was added.</p>';
         }
-        if (!(int)$p['guard_active']) {
+        $canDecide = (int)$p['guard_active'] || (int)$p['from_code'];
+        if ((int)$p['from_code']) {
+            echo '<p class="muted" style="margin:.4rem 0 0">Registered with a site code, so check this is someone you know.</p>';
+        } elseif (!(int)$p['guard_active']) {
             echo '<p class="muted" style="margin:.4rem 0 0">This guard is inactive, so they cannot be approved.</p>';
         }
         echo '</div></div>';
 
         echo '<div style="display:flex;flex-wrap:wrap;gap:.6rem;align-items:flex-end;margin-top:1rem">';
-        if ((int)$p['guard_active']) {
+        if ($canDecide) {
             echo '<form method="post" class="inline">' . csrf_field()
                . '<input type="hidden" name="action" value="approve"><input type="hidden" name="user_id" value="' . (int)$p['id'] . '">'
                . '<button class="btn" type="submit" style="background:#1f9d55">Approve</button></form>';
         }
         echo '<form method="post" style="display:flex;flex-wrap:wrap;gap:.5rem;align-items:flex-end;flex:1;min-width:220px" '
-           . 'onsubmit="return confirm(\'Reject this registration? Their photo is deleted and they will need a new invitation.\')">'
+           . 'onsubmit="return confirm(\'Reject this registration? Their photo is deleted and they will need to register again.\')">'
            . csrf_field()
            . '<input type="hidden" name="action" value="reject"><input type="hidden" name="user_id" value="' . (int)$p['id'] . '">'
            . '<div style="flex:1;min-width:140px"><label style="margin:0 0 .2rem">Reason (optional)</label>'
