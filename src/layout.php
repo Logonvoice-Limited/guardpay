@@ -32,6 +32,8 @@ function icon(string $name): string
         'settings' => '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
         'help'     => '<circle cx="12" cy="12" r="9"/><path d="M9.4 9.4a2.7 2.7 0 1 1 3.9 2.4c-.9.5-1.3 1-1.3 2"/><path d="M12 17h.01"/>',
         'menu'     => '<path d="M4 7h16M4 12h16M4 17h16"/>',
+        'team'     => '<circle cx="12" cy="8" r="3.2"/><path d="M5 20c0-3.9 3.1-7 7-7s7 3.1 7 7"/>',
+        'approve'  => '<circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/>',
         'close'    => '<path d="M6 6l12 12M18 6 6 18"/>',
         'logout'   => '<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 8l-4 4 4 4"/><path d="M6 12h10"/>',
     ];
@@ -57,6 +59,49 @@ function initials(string $name): string
 }
 
 /**
+ * Guard registrations waiting for this person to decide (their own sites only).
+ * Cached per request. Returns 0 rather than failing if the tables are not there yet.
+ */
+function pending_count(array $user): int
+{
+    static $cache = [];
+    $uid = (int)$user['id'];
+    if (isset($cache[$uid])) {
+        return $cache[$uid];
+    }
+    try {
+        $ids = array_map('intval', array_column(accessible_sites($user), 'id'));
+        if (!$ids) {
+            return $cache[$uid] = 0;
+        }
+        $in = implode(',', array_fill(0, count($ids), '?'));
+        $st = db()->prepare(
+            "SELECT COUNT(*) FROM users u JOIN guards g ON g.user_id = u.id
+             WHERE u.company_id = ? AND u.role = 'guard' AND u.status = 'pending' AND g.site_id IN ({$in})"
+        );
+        $st->execute(array_merge([(int)$user['company_id']], $ids));
+        return $cache[$uid] = (int)$st->fetchColumn();
+    } catch (Throwable $ex) {
+        error_log('pending_count failed: ' . $ex->getMessage());
+        return $cache[$uid] = 0;
+    }
+}
+
+/** A small count bubble for a menu item. Empty when there is nothing to show. */
+function nav_badge(int $n, bool $dock = false): string
+{
+    if ($n < 1) {
+        return '';
+    }
+    $text = $n > 99 ? '99+' : (string)$n;
+    $css  = $dock
+        ? 'position:absolute;top:2px;left:calc(50% + 6px);background:#e5484d;color:#fff;'
+        : 'margin-left:auto;background:#d8f03c;color:#12283b;';
+    return '<b style="' . $css . 'min-width:1.35rem;height:1.35rem;padding:0 .35rem;border-radius:99px;font-size:.75rem;'
+         . 'line-height:1.35rem;text-align:center;font-weight:750" aria-label="' . $n . ' waiting">' . $text . '</b>';
+}
+
+/**
  * The two menus for this user.
  * dock = daily work (floating bar). side = management (sidebar), admins only.
  *
@@ -73,12 +118,26 @@ function nav_items(?array $user): array
         $dock[] = ['dashboard.php',    'Home',     'home'];
         $dock[] = ['register_day.php', 'Register', 'register'];
     }
+    // People pages follow permissions. Admins find them in the sidebar; everyone else in
+    // the bottom bar, because they have no sidebar menu.
+    $people = [];
+    if (can('guards.view', $user)) {
+        $people[] = ['team.php', 'Team', 'team'];
+    }
+    if (can('guards.approve', $user)) {
+        $people[] = ['approvals.php', 'Approvals', 'approve', pending_count($user)];
+    }
+
     // The pages below are still admin-only; they move to permissions one at a time,
     // each with its own site scoping, so managers never see more than their sites.
     $side = [];
+    if (!is_admin($user)) {
+        $dock = array_merge($dock, $people);
+    }
     if (is_admin($user)) {
         $dock[] = ['payroll.php', 'Payroll', 'payroll'];
         $side   = [
+            ...$people,
             ['guards.php',   'Guards',      'guards'],
             ['sites.php',    'Sites',       'sites'],
             ['roles.php',    'Roles',       'roles'],
@@ -137,9 +196,11 @@ function page_header(string $title, ?array $user = null, array $opts = []): void
 
         if ($nav['side']) {
             echo '<div class="side-label">Manage</div><nav class="side-nav">';
-            foreach ($nav['side'] as [$href, $label, $ic]) {
+            foreach ($nav['side'] as $item) {
+                [$href, $label, $ic] = $item;
                 $cls = ($href === $active) ? ' class="active" aria-current="page"' : '';
-                echo '<a href="' . e($href) . '"' . $cls . '>' . icon($ic) . '<span>' . e($label) . '</span></a>';
+                echo '<a href="' . e($href) . '"' . $cls . '>' . icon($ic) . '<span>' . e($label) . '</span>'
+                   . nav_badge((int)($item[3] ?? 0)) . '</a>';
             }
             echo '</nav>';
         } else {
@@ -206,9 +267,13 @@ function page_footer(): void
     if ($user) {
         $nav = nav_items($user);
         echo '<nav class="dock" aria-label="Main">';
-        foreach ($nav['dock'] as [$href, $label, $ic]) {
+        foreach ($nav['dock'] as $item) {
+            [$href, $label, $ic] = $item;
+            $n  = (int)($item[3] ?? 0);
             $on = ($href === $ctx['active']);
-            echo '<a href="' . e($href) . '"' . ($on ? ' class="active" aria-current="page"' : '') . '>' . icon($ic) . '<span>' . e($label) . '</span></a>';
+            echo '<a href="' . e($href) . '"' . ($on ? ' class="active" aria-current="page"' : '')
+               . ($n > 0 ? ' style="position:relative"' : '') . '>' . icon($ic) . '<span>' . e($label) . '</span>'
+               . nav_badge($n, true) . '</a>';
         }
         echo '<button type="button" class="menu-btn" id="menuBtn" aria-controls="side" aria-expanded="false">' . icon('menu') . '<span>Menu</span></button>';
         echo '</nav>';
