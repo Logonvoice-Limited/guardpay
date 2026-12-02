@@ -47,13 +47,25 @@ try {
         } else {
             // Emails contain "@", usernames never do, so the two cannot collide.
             $column = strpos($identifier, '@') !== false ? 'email' : 'username';
-            $st = db()->prepare("SELECT id, company_id, role, password_hash, active FROM users WHERE {$column} = ? LIMIT 1");
+            $st = db()->prepare("SELECT id, company_id, role, password_hash, active, status FROM users WHERE {$column} = ? LIMIT 1");
             $st->execute([$identifier]);
             $u = $st->fetch();
 
-            $ok = password_verify($pass, $u ? $u['password_hash'] : DUMMY_HASH) && $u && (int)$u['active'];
+            $passwordOk = password_verify($pass, $u ? $u['password_hash'] : DUMMY_HASH) && $u;
+            $ok         = $passwordOk && (int)$u['active'];
 
-            if ($ok && post_login_url($u) === '') {
+            if ($passwordOk && !$ok) {
+                // Right password, but the account may not sign in yet. Saying why is safe here,
+                // because only the real owner of the password gets this far. It is not a failed
+                // attempt, so it does not count towards the lockout.
+                record_login_attempt($identifier, true);
+                audit_log('login.blocked', 'user', (int)$u['id'], ['status' => $u['status']], $u);
+                $error = match ($u['status']) {
+                    'pending'  => 'Your registration is waiting for approval. Your supervisor will let you know once your account is active.',
+                    'rejected' => 'Your registration was not approved. Please speak to your supervisor.',
+                    default    => 'This account is not active. Please contact your administrator.',
+                };
+            } elseif ($ok && post_login_url($u) === '') {
                 $error = 'Guard self-service is not available yet. Please see your supervisor.';
             } elseif ($ok) {
                 record_login_attempt($identifier, true);
