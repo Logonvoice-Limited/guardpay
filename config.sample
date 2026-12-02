@@ -19,7 +19,7 @@ return [
     
         // The register page (register.php) is always open while there are no
         // users (first-run setup). After that it only works if this is true.
-        'allow_registration' => false,
+        'allow_registration' => true,
     
         // How many days back a supervisor may mark or correct attendance.
         // Admins are not limited by this (only by a locked month).
