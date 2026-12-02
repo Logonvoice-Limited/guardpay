@@ -10,6 +10,7 @@ require APP_ROOT . '/src/auth.php';
 require APP_ROOT . '/src/invitations.php';
 require APP_ROOT . '/src/profile_photos.php';
 require APP_ROOT . '/src/registration_codes.php';
+require APP_ROOT . '/src/scheduling.php';
 require APP_ROOT . '/src/layout.php';
 require APP_ROOT . '/src/named_rate_page.php';
 require APP_ROOT . '/src/tour.php';
