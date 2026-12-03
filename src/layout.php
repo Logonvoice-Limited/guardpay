@@ -15,6 +15,8 @@ declare(strict_types=1);
  *   - Floating bar at the bottom: the daily-work pages (Home, Daily Register, Payroll) + Menu.
  *   - Sidebar: management pages (Guards, Sites, Roles, Tasks, Supervisors, Settings), the tour,
  *     and the account. Always visible on desktop for admins; on phones it slides in on Menu.
+ *     Scheduling pages (Roster, Shifts, Guard sites) follow permissions and appear here for
+ *     everyone who may use them, so the bottom bar does not get crowded.
  */
 
 /** Small line icons (24x24 viewBox), drawn inline so nothing has to be downloaded. */
@@ -34,6 +36,8 @@ function icon(string $name): string
         'menu'     => '<path d="M4 7h16M4 12h16M4 17h16"/>',
         'team'     => '<circle cx="12" cy="8" r="3.2"/><path d="M5 20c0-3.9 3.1-7 7-7s7 3.1 7 7"/>',
         'approve'  => '<circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/>',
+        'roster'   => '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/><path d="m9.5 15 1.8 1.8 3.4-3.6"/>',
+        'shift'    => '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
         'key'      => '<circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M16 7l3 3"/>',
         'close'    => '<path d="M6 6l12 12M18 6 6 18"/>',
         'logout'   => '<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 8l-4 4 4 4"/><path d="M6 12h10"/>',
@@ -132,9 +136,20 @@ function nav_items(?array $user): array
         $people[] = ['approvals.php', 'Approvals', 'approve', pending_count($user)];
     }
 
+    // Scheduling pages follow permissions too, and every one of them is limited to the
+    // user's own sites. They live in the sidebar (Menu button) for every role.
+    $schedule = [];
+    if (can('shifts.view', $user)) {
+        $schedule[] = ['roster.php', 'Roster', 'roster'];
+        $schedule[] = ['shifts.php', 'Shifts', 'shift'];
+    }
+    if (can('guards.edit', $user)) {
+        $schedule[] = ['guard_sites.php', 'Guard sites', 'sites'];
+    }
+
     // The pages below are still admin-only; they move to permissions one at a time,
     // each with its own site scoping, so managers never see more than their sites.
-    $side = [];
+    $side = $schedule;
     if (!is_admin($user)) {
         $dock = array_merge($dock, $people);
     }
@@ -142,6 +157,7 @@ function nav_items(?array $user): array
         $dock[] = ['payroll.php', 'Payroll', 'payroll'];
         $side   = [
             ...$people,
+            ...$schedule,
             ['guards.php',   'Guards',      'guards'],
             ['sites.php',    'Sites',       'sites'],
             ['roles.php',    'Roles',       'roles'],
