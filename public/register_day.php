@@ -50,19 +50,15 @@ if ($editable && !$canMark) {
 
 // ---- Data for this site and date ----
 $company = null;
-$guards = $tasks = $existing = [];
+$guards = $tasks = $existing = $rostered = $siteNames = $away = [];
 if ($siteId) {
     $st = $pdo->prepare('SELECT * FROM companies WHERE id = ?');
     $st->execute([$cid]);
     $company = $st->fetch();
 
-    $st = $pdo->prepare(
-        'SELECT g.*, r.name AS role_name, r.daily_rate AS role_rate
-         FROM guards g LEFT JOIN roles r ON r.id = g.role_id
-         WHERE g.company_id = ? AND g.site_id = ? AND g.active = 1 ORDER BY g.name'
-    );
-    $st->execute([$cid, $siteId]);
-    $guards = $st->fetchAll();
+    // Who is expected here on this date: guards rostered at this site, plus guards whose home
+    // is this site and who are not rostered anywhere else that day (see src/scheduling.php).
+    $guards = guards_expected_at($cid, $siteId, $date);
 
     $st = $pdo->prepare('SELECT * FROM tasks WHERE company_id = ? ORDER BY name');
     $st->execute([$cid]);
@@ -71,6 +67,48 @@ if ($siteId) {
     $st = $pdo->prepare('SELECT * FROM attendance WHERE company_id = ? AND work_date = ?');
     $st->execute([$cid, $date]);
     $existing = array_column($st->fetchAll(), null, 'guard_id');
+
+    // A guard who already has a record at this site on this date stays on the page even if the
+    // roster changed afterwards, so a saved record can never become impossible to see or correct.
+    $listed = array_flip(array_map('intval', array_column($guards, 'id')));
+    $extra  = [];
+    foreach ($existing as $exGid => $exRow) {
+        if ((int)$exRow['site_id'] === $siteId && !isset($listed[(int)$exGid])) {
+            $extra[] = (int)$exGid;
+        }
+    }
+    if ($extra) {
+        $in = implode(',', array_fill(0, count($extra), '?'));
+        $st = $pdo->prepare(
+            "SELECT g.*, r.name AS role_name, r.daily_rate AS role_rate
+             FROM guards g LEFT JOIN roles r ON r.id = g.role_id
+             WHERE g.company_id = ? AND g.active = 1 AND g.id IN ({$in})"
+        );
+        $st->execute(array_merge([$cid], $extra));
+        $guards = array_merge($guards, $st->fetchAll());
+        usort($guards, fn($a, $b) => strcasecmp((string)$a['name'], (string)$b['name']));
+    }
+
+    // Labels: today's shift for each rostered guard, and the home site of guards visiting from elsewhere.
+    foreach (roster_for_site($cid, $siteId, $date, $date) as $rr) {
+        $rostered[(int)$rr['guard_id']] = $rr;
+    }
+    $st = $pdo->prepare('SELECT id, name FROM sites WHERE company_id = ?');
+    $st->execute([$cid]);
+    $siteNames = array_column($st->fetchAll(), 'name', 'id');
+
+    // Home-site guards who are rostered at another site on this date are not listed here.
+    $st = $pdo->prepare(
+        'SELECT g.name AS guard_name, s.name AS site_name
+         FROM shift_assignments a
+         JOIN guards g ON g.id = a.guard_id
+         JOIN sites s ON s.id = a.site_id
+         WHERE a.company_id = ? AND a.work_date = ? AND a.cancelled_at IS NULL AND a.site_id <> ?
+           AND g.site_id = ? AND g.active = 1
+         ORDER BY g.name'
+    );
+    $st->execute([$cid, $date, $siteId, $siteId]);
+    $away = $st->fetchAll();
 }
 
 // ---- Save ----
@@ -209,7 +247,18 @@ if (!$editable) {
     echo '<div class="flash info">' . e($why) . ' You can view this day but not change it.</div>';
 }
 
+// Home-site guards rostered at another site this day are marked there, so say so.
+$awayHtml = '';
+if ($away) {
+    $awayText = [];
+    foreach ($away as $aw) {
+        $awayText[] = e($aw['guard_name']) . ' (' . e($aw['site_name']) . ')';
+    }
+    $awayHtml = '<p class="muted">Rostered at another site this day, so marked there: ' . implode(', ', $awayText) . '.</p>';
+}
+
 if (!$guards) {
+    echo $awayHtml;
     echo '<div class="card">No active guards at this site.' . ($admin ? ' <a href="guards.php">Add guards</a>.' : '') . '</div>';
     page_footer();
     exit;
@@ -223,6 +272,7 @@ echo '<form method="post" id="regForm">' . csrf_field();
 echo '<input type="hidden" name="site_id" value="' . $siteId . '"><input type="hidden" name="date" value="' . e($date) . '">';
 echo '<h2 style="margin-top:.2rem">' . e(date('l, j F Y', strtotime($date))) . '</h2>';
 echo '<p class="muted" style="margin-top:-.3rem">' . e($siteMap[$siteId]['name']) . '. Tap a status for each guard, then save.</p>';
+echo $awayHtml;
 
 foreach ($guards as $g) {
     $gid = (int)$g['id'];
@@ -238,10 +288,16 @@ foreach ($guards as $g) {
     if ($g['role_name']) {
         $bits[] = e($g['role_name']);
     }
+    if (isset($rostered[$gid])) {
+        $bits[] = e($rostered[$gid]['shift_name']) . ' ' . e(shift_range_label((string)$rostered[$gid]['start_time'], (string)$rostered[$gid]['end_time']));
+    }
+    if ((int)$g['site_id'] !== $siteId) {
+        $bits[] = 'From ' . e($siteNames[(int)$g['site_id']] ?? 'another site');
+    }
     if ($ex) {
         $bits[] = e(money($ex['earned'])) . ' earned (rate ' . e(money($ex['rate_snapshot'])) . ')';
     }
-    echo $bits ? implode(' �� ', $bits) : 'Not marked yet';
+    echo $bits ? implode(' · ', $bits) : 'Not marked yet';
     echo '</small></div>';
     if ($admin) {
         echo '<a class="btn link" href="guard_calendar.php?id=' . $gid . '&m=' . e(substr($date, 0, 7)) . '">Calendar</a>';
