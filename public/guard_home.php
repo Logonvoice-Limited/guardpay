@@ -2,17 +2,18 @@
 /**
  * guard_home.php: a guard's own page after signing in.
  *
- * Deliberately minimal for now: who you are, your photo, your site and your account status.
- * Clocking in and out arrives with the GPS, QR and selfie phase, and it needs shifts to
- * exist first, so nothing here pretends otherwise.
+ * Who you are, your photo, your sites and your upcoming shifts. Clocking in and out arrives
+ * with the GPS, QR and selfie phase, so nothing here pretends otherwise.
  *
  * Rules:
  *   - Only guards belong here. Staff are sent to the dashboard.
  *   - A guard sees only their own record (looked up through the logged-in user id, never
  *     through anything in the URL), so there is no way to open another guard's page.
  *   - No pay, rates or other guards' data are read or shown.
+ *   - Shifts come from the guard's own roster only, found through the guard record linked to
+ *     the logged-in user.
  *
- * Needs migrations 001 and 002.
+ * Needs migrations 001, 002 and 004.
  */
 require __DIR__ . '/../src/bootstrap.php';
 
@@ -28,7 +29,7 @@ if ($user['role'] !== 'guard') {
 $app = (string)config('app.name', 'GuardPay');
 
 $st = db()->prepare(
-    'SELECT g.name, g.active AS guard_active, s.name AS site_name, s.active AS site_active,
+    'SELECT g.id AS guard_id, g.name, g.active AS guard_active, s.name AS site_name, s.active AS site_active,
             u.username, u.photo_path, c.name AS company_name
      FROM users u
      JOIN companies c ON c.id = u.company_id
@@ -41,6 +42,53 @@ $me = $st->fetch() ?: [];
 
 $name     = (string)($me['name'] ?? $user['name']);
 $hasGuard = isset($me['site_name']) && $me['site_name'] !== null;
+
+// ---- Sites and upcoming shifts (this guard only) ----
+$mySites = [];
+$shifts  = [];
+$guardOk = $hasGuard && !empty($me['guard_id']) && (int)$me['guard_active'] && (int)$me['site_active'];
+if ($hasGuard && !empty($me['guard_id'])) {
+    $cid = (int)$user['company_id'];
+    $gid = (int)$me['guard_id'];
+
+    $ids = guard_site_ids($cid, $gid);
+    if ($ids) {
+        $in = implode(',', array_fill(0, count($ids), '?'));
+        $st = db()->prepare("SELECT name FROM sites WHERE company_id = ? AND active = 1 AND id IN ({$in}) ORDER BY name");
+        $st->execute(array_merge([$cid], $ids));
+        $mySites = array_map('strval', $st->fetchAll(PDO::FETCH_COLUMN));
+    }
+
+    if ($guardOk) {
+        // Start from yesterday so a night shift that began yesterday and is still running is shown.
+        $now = time();
+        foreach (upcoming_assignments_for_guard($cid, $gid, date('Y-m-d', strtotime('-1 day')), 20) as $a) {
+            $w = shift_window((string)$a['work_date'], (string)$a['start_time'], (string)$a['end_time']);
+            if ($w === null || $w['end'] <= $now) {
+                continue;               // already finished
+            }
+            $a['on_now'] = $w['start'] <= $now;
+            $shifts[]    = $a;
+        }
+        $shifts = array_slice($shifts, 0, 14);
+    }
+}
+
+/** 'Today', 'Tomorrow', 'Yesterday' or 'Fri 4 Dec'. */
+function guard_day_label(string $date): string
+{
+    $today = date('Y-m-d');
+    if ($date === $today) {
+        return 'Today';
+    }
+    if ($date === date('Y-m-d', strtotime('+1 day'))) {
+        return 'Tomorrow';
+    }
+    if ($date === date('Y-m-d', strtotime('-1 day'))) {
+        return 'Yesterday';
+    }
+    return date('D j M', strtotime($date));
+}
 ?>
 <!doctype html>
 <html lang="en">
@@ -72,6 +120,13 @@ $hasGuard = isset($me['site_name']) && $me['site_name'] !== null;
   .row { display: flex; justify-content: space-between; gap: 1rem; padding: .7rem 0; border-bottom: 1px solid var(--line); }
   dt { color: var(--muted); }
   dd { margin: 0; font-weight: 650; text-align: right; }
+  h2 { font-size: 1.05rem; margin: 1.4rem 0 .2rem; color: var(--ink); }
+  .shift { display: flex; justify-content: space-between; align-items: center; gap: .8rem; padding: .7rem 0; border-bottom: 1px solid var(--line); }
+  .shift strong { display: block; }
+  .shift small { color: var(--muted); }
+  .shift .when { text-align: right; font-weight: 650; white-space: nowrap; }
+  .shift.now { background: #f4fadb; margin: 0 -.5rem; padding-left: .5rem; padding-right: .5rem; border-radius: 8px; }
+  .tag { display: inline-block; margin-left: .3rem; padding: .05rem .5rem; border-radius: 99px; background: var(--ink); color: var(--hivis); font-size: .75rem; font-weight: 700; vertical-align: middle; }
   .note { margin: 1.1rem 0 0; padding: .75rem .9rem; border-radius: 9px; background: var(--info-bg); color: var(--info); font-size: .95rem; }
   .out { display: block; width: 100%; min-height: 48px; margin-top: 1.2rem; padding: .7rem 1rem; border: 1px solid var(--ink); border-radius: 10px; background: #fff; color: var(--ink); font-weight: 700; text-align: center; text-decoration: none; }
   .out:hover { background: #eef2f3; }
@@ -100,16 +155,35 @@ $hasGuard = isset($me['site_name']) && $me['site_name'] !== null;
   </div>
 
   <dl>
-    <div class="row"><dt>Your site</dt><dd><?= $hasGuard ? e((string)$me['site_name']) : 'Not assigned yet' ?></dd></div>
+    <div class="row"><dt><?= count($mySites) > 1 ? 'Your sites' : 'Your site' ?></dt><dd><?= $hasGuard ? e($mySites ? implode(', ', $mySites) : (string)$me['site_name']) : 'Not assigned yet' ?></dd></div>
     <div class="row"><dt>Account</dt><dd>Active</dd></div>
   </dl>
+
+  <?php if ($guardOk): ?>
+    <h2>Your shifts</h2>
+    <?php if (!$shifts): ?>
+      <p class="who">No shifts are rostered for you yet. Your supervisor will add them.</p>
+    <?php endif; ?>
+    <?php foreach ($shifts as $s): ?>
+      <div class="shift<?= !empty($s['on_now']) ? ' now' : '' ?>">
+        <div>
+          <strong><?= e((string)$s['shift_name']) ?><?= !empty($s['on_now']) ? '<span class="tag">On now</span>' : '' ?></strong>
+          <small><?= e((string)$s['site_name']) ?></small>
+        </div>
+        <div class="when">
+          <?= e(guard_day_label((string)$s['work_date'])) ?><br>
+          <small><?= e(shift_range_label((string)$s['start_time'], (string)$s['end_time'])) ?></small>
+        </div>
+      </div>
+    <?php endforeach; ?>
+  <?php endif; ?>
 
   <?php if ($hasGuard && (!(int)$me['guard_active'] || !(int)$me['site_active'])): ?>
     <p class="note">Your guard record or site is switched off at the moment. Please speak to your supervisor.</p>
   <?php elseif (!$hasGuard): ?>
     <p class="note">You are not assigned to a site yet. Please speak to your supervisor.</p>
   <?php else: ?>
-    <p class="note">Clocking in and out, your shifts and your attendance history are coming soon. For now your supervisor records your attendance as usual.</p>
+    <p class="note">Clocking in and out and your attendance history are coming soon. For now your supervisor records your attendance as usual.</p>
   <?php endif; ?>
 
   <a class="out" href="logout.php">Log out</a>
